@@ -1,7 +1,7 @@
 {
-  "name": "chatgpt-nodejs",
+  "name": "chatgpt-re",
   "version": "1.0.0",
-  "description": "ChatGPT to OpenAI & Anthropic Compatible REST API Server in Node.js",
+  "description": "High-Performance ChatGPT Web to OpenAI Compatible REST API Server & Fintech Web Console",
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
@@ -16,7 +16,7 @@
     "openai",
     "reverse-proxy",
     "api",
-    "anthropic",
+    "gpt-6",
     "nodejs"
   ],
   "author": "Danieldev",

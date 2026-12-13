@@ -1,9 +1,9 @@
 services:
-  chatgpt-nodejs:
+  chatgpt-re:
     build:
       context: .
       dockerfile: dockerfile
-    container_name: chatgpt-nodejs
+    container_name: chatgpt-re
     restart: always
     ports:
       - "${PORT:-3040}:3040"

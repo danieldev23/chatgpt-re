@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: "chatgpt-nodejs",
+      name: "chatgpt-re",
       script: "./index.js",
       instances: "max",
       exec_mode: "cluster",

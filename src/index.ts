@@ -7,7 +7,7 @@ async function main() {
   const app = createServer();
 
   const accounts = accountService.listAccounts();
-  logger.info(`Starting ChatGPT-Nodejs REST API server on port ${config.port}...`);
+  logger.info(`Starting chatgpt-re REST API server on port ${config.port}...`);
   logger.info(`Configured account pool size: ${accounts.length}`);
   if (config.authKey) {
     logger.info("Admin authentication key configured.");

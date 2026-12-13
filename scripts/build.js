@@ -196,7 +196,7 @@ pkgJson.scripts = {
   "pm2:start": "pm2 start ecosystem.config.cjs",
   "pm2:stop": "pm2 stop ecosystem.config.cjs",
   "pm2:restart": "pm2 restart ecosystem.config.cjs",
-  "pm2:logs": "pm2 logs chatgpt-nodejs",
+  "pm2:logs": "pm2 logs chatgpt-re",
 };
 fs.writeJsonSync(path.join(productionDir, "package.json"), pkgJson, { spaces: 2 });
 
