@@ -17,6 +17,7 @@ export interface AccountData {
   source_type?: string;
   limits_progress?: unknown[];
   default_model_slug?: string | null;
+  available_models?: string[];
   restore_at?: string | null;
   success?: number;
   fail?: number;

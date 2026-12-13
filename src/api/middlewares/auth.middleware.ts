@@ -1,5 +1,5 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
-import { config } from "../../services/config.service.js";
+import { config, isAuthKeyEnabled } from "../../services/config.service.js";
 
 function extractToken(request: FastifyRequest): string {
   const authHeader = request.headers.authorization;
@@ -23,8 +23,7 @@ export async function requireAuth(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
-  // If no auth key is configured or it's empty, allow all requests
-  if (!config.authKey || config.authKey === "your_secure_admin_api_key_here") {
+  if (!isAuthKeyEnabled()) {
     return;
   }
 
@@ -56,8 +55,12 @@ export async function requireAdmin(
   request: FastifyRequest,
   reply: FastifyReply
 ): Promise<void> {
+  if (!isAuthKeyEnabled()) {
+    return;
+  }
+
   const token = extractToken(request);
-  if (config.authKey && token !== config.authKey) {
+  if (token !== config.authKey) {
     reply.status(403).send({
       error: {
         message: "Admin authentication required.",

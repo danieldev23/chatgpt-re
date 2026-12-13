@@ -16,7 +16,7 @@ console.log("🚀 Starting Production Build Pipeline (Target: production)...");
 if (fs.existsSync(productionDir)) {
   const items = fs.readdirSync(productionDir);
   for (const item of items) {
-    if (item === ".git") continue; // Preserve git repo if configured
+    if (item === ".git" || item === "data") continue; // Preserve git repo and persisted JSON data/config
     fs.removeSync(path.join(productionDir, item));
   }
   console.log("  🧹 Cleaned old production build (Preserved .git repo if existing)");
@@ -112,7 +112,9 @@ const configFiles = [
   ".gitignore",
   ".dockerignore",
   "readme.md",
+  "README.md",
   "DEPLOYMENT.md",
+  "DESIGN.md",
   ".env.example",
 ];
 
@@ -124,11 +126,23 @@ for (const file of configFiles) {
   }
 }
 
-// Copy static assets (Donate QR, images)
+// Copy static assets (Donate QR, images) and Web UI (public/)
 const assetsDir = path.join(rootDir, "assets");
 if (fs.existsSync(assetsDir)) {
   fs.copySync(assetsDir, path.join(productionDir, "assets"));
   console.log("  📄 Copied: assets directory");
+}
+
+const publicDir = path.join(rootDir, "public");
+if (fs.existsSync(publicDir)) {
+  fs.copySync(publicDir, path.join(productionDir, "public"));
+  console.log("  📄 Copied: public Web UI directory");
+}
+
+const docsDir = path.join(rootDir, "docs");
+if (fs.existsSync(docsDir)) {
+  fs.copySync(docsDir, path.join(productionDir, "docs"));
+  console.log("  📄 Copied: docs directory");
 }
 
 // Generate self-contained production dockerfile

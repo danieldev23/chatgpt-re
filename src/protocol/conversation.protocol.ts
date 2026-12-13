@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { OpenAIBackendAPI, type ConversationMessage } from "../services/openai-backend.service.js";
 
 function sanitizeOutputText(text: string): string {
@@ -36,7 +37,7 @@ function extractMessageText(message: Record<string, unknown>): string {
 
 function applyPatchOp(operation: Record<string, unknown>, currentText: string): string {
   const op = operation.o;
-  const value = String(operation.v || "");
+  const value = String(operation.v ?? "");
   if (op === "append") {
     return currentText + value;
   }
@@ -52,7 +53,7 @@ function applyTextPatch(event: Record<string, unknown>, currentText: string): st
   }
 
   const operations = event.v;
-  if (typeof operations === "string" && currentText && !event.p && !event.o) {
+  if (typeof operations === "string" && !event.p && (!event.o || event.o === "append")) {
     return currentText + operations;
   }
 
@@ -69,19 +70,27 @@ function applyTextPatch(event: Record<string, unknown>, currentText: string): st
   return currentText;
 }
 
-function extractRawAssistantText(event: Record<string, unknown>, currentText: string): string {
+function inspectMessageCandidate(
+  event: Record<string, unknown>
+): Record<string, unknown> | null {
   const candidates = [event, event.v as Record<string, unknown> | undefined];
   for (const cand of candidates) {
     if (!cand || typeof cand !== "object") continue;
     const message = cand.message as Record<string, unknown> | undefined;
-    if (!message || typeof message !== "object") continue;
-    const author = message.author as Record<string, unknown> | undefined;
-    if (author?.role === "assistant") {
-      const text = extractMessageText(message);
-      if (text) return text;
+    if (message && typeof message === "object") {
+      return message;
     }
   }
-  return applyTextPatch(event, currentText);
+  return null;
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a.charCodeAt(i) === b.charCodeAt(i)) {
+    i++;
+  }
+  return i;
 }
 
 export async function* streamConversationDeltas(
@@ -89,10 +98,23 @@ export async function* streamConversationDeltas(
   messages: ConversationMessage[],
   model = "auto"
 ): AsyncGenerator<string, void, unknown> {
+  // Tag every outgoing history message with a deterministic UUID so echoed input messages
+  // from /backend-api/conversation (including prior assistant turns) are never re-emitted!
+  const preparedMessages: ConversationMessage[] = messages.map((m) => ({
+    ...m,
+    id: m.id || randomUUID(),
+  }));
+  const inputMessageIds = new Set<string>(
+    preparedMessages.map((m) => m.id!).filter(Boolean)
+  );
+
+  let activeAssistantId = "";
+  let activeAssistantEligible = false;
+  let hasCompletedPreviousBlock = false;
   let fullRawText = "";
   let emittedText = "";
 
-  for await (const payload of backend.streamConversation(messages, model)) {
+  for await (const payload of backend.streamConversation(preparedMessages, model)) {
     if (!payload) continue;
     if (payload === "[DONE]") break;
 
@@ -103,14 +125,78 @@ export async function* streamConversationDeltas(
       continue;
     }
 
-    const nextRawText = extractRawAssistantText(event, fullRawText);
-    const nextCleanText = sanitizeOutputText(nextRawText);
+    if (event.type === "input_message") {
+      continue;
+    }
+
+    const msgObj = inspectMessageCandidate(event);
+    let nextRawText = fullRawText;
+
+    if (msgObj) {
+      const msgId = typeof msgObj.id === "string" ? msgObj.id : "";
+
+      // Skip any echoed input message (user, system, or historical assistant turns)
+      if (msgId && inputMessageIds.has(msgId)) {
+        continue;
+      }
+
+      const author = msgObj.author as Record<string, unknown> | undefined;
+      const role = typeof author?.role === "string" ? author.role : "";
+      if (role !== "assistant") {
+        activeAssistantEligible = false;
+        continue;
+      }
+
+      // Skip internal tool-routing messages (e.g. recipient: "python", "web.run", "bio")
+      const recipient = typeof msgObj.recipient === "string" ? msgObj.recipient : "all";
+      if (recipient !== "all") {
+        activeAssistantEligible = false;
+        continue;
+      }
+
+      // Only stream user-visible text content, skipping model_editable_context / thoughts / code
+      const content = msgObj.content as Record<string, unknown> | undefined;
+      const contentType = typeof content?.content_type === "string" ? content.content_type : "";
+      if (contentType !== "text" && contentType !== "multimodal_text") {
+        activeAssistantEligible = false;
+        continue;
+      }
+
+      activeAssistantEligible = true;
+      if (msgId && msgId !== activeAssistantId) {
+        if (emittedText.length > 0) {
+          hasCompletedPreviousBlock = true;
+        }
+        activeAssistantId = msgId;
+        fullRawText = "";
+        emittedText = "";
+      }
+
+      nextRawText = extractMessageText(msgObj);
+    } else {
+      if (!activeAssistantEligible) {
+        continue;
+      }
+      nextRawText = applyTextPatch(event, fullRawText);
+    }
+
     fullRawText = nextRawText;
+    const nextCleanText = sanitizeOutputText(nextRawText);
 
     if (nextCleanText !== emittedText) {
-      const delta = nextCleanText.startsWith(emittedText)
-        ? nextCleanText.slice(emittedText.length)
-        : nextCleanText;
+      if (hasCompletedPreviousBlock && emittedText.length === 0 && nextCleanText.length > 0) {
+        hasCompletedPreviousBlock = false;
+        yield "\n\n";
+      }
+
+      let delta = "";
+      if (nextCleanText.startsWith(emittedText)) {
+        delta = nextCleanText.slice(emittedText.length);
+      } else {
+        const prefixLen = commonPrefixLength(emittedText, nextCleanText);
+        delta = nextCleanText.slice(prefixLen);
+      }
+
       emittedText = nextCleanText;
       if (delta) {
         yield delta;

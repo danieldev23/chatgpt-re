@@ -6,11 +6,6 @@ import {
   type ChatCompletionRequest,
 } from "../../protocol/chat-completion.protocol.js";
 import {
-  handleAnthropicMessage,
-  handleAnthropicMessageStream,
-  type AnthropicMessageRequest,
-} from "../../protocol/anthropic-messages.protocol.js";
-import {
   handleImageGeneration,
   type ImageGenerationRequest,
 } from "../../protocol/images.protocol.js";
@@ -52,8 +47,14 @@ export async function aiRoutes(fastify: FastifyInstance): Promise<void> {
     try {
       const account = await accountService.getAvailableAccount();
       const backend = new OpenAIBackendAPI(account?.access_token || "", account?.proxy);
-      const models = await backend.listModels();
-      return reply.send({ object: "list", data: models });
+      const catalog = await backend.fetchAccountModelsCatalog();
+      if (account && catalog.unlockedModels.length > 0) {
+        accountService.updateAccount(account.access_token, {
+          default_model_slug: catalog.bestModelSlug,
+          available_models: catalog.unlockedModels,
+        });
+      }
+      return reply.send({ object: "list", data: catalog.allPublicModels });
     } catch (err) {
       logger.error("List models error:", err);
       return reply.status(500).send({
@@ -353,57 +354,7 @@ export async function aiRoutes(fastify: FastifyInstance): Promise<void> {
     return reply.send(listFineTuningJobs());
   });
 
-  // 16. Anthropic Messages (/v1/messages)
-  fastify.post("/v1/messages", { preHandler: requireAuth }, async (req: FastifyRequest, reply: FastifyReply) => {
-    const body = req.body as AnthropicMessageRequest;
-
-    if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
-      return reply.status(400).send({
-        type: "error",
-        error: {
-          type: "invalid_request_error",
-          message: "messages is required and must not be empty",
-        },
-      });
-    }
-
-    if (body.stream) {
-      reply.raw.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-      reply.raw.setHeader("Cache-Control", "no-cache");
-      reply.raw.setHeader("Connection", "keep-alive");
-      reply.raw.setHeader("X-Accel-Buffering", "no");
-
-      try {
-        for await (const chunk of handleAnthropicMessageStream(body)) {
-          reply.raw.write(chunk);
-        }
-      } catch (err) {
-        logger.error("Anthropic stream error:", err);
-        reply.raw.write(
-          `event: error\ndata: ${JSON.stringify({
-            type: "error",
-            error: { type: "api_error", message: (err as Error).message },
-          })}\n\n`
-        );
-      } finally {
-        reply.raw.end();
-      }
-      return;
-    }
-
-    try {
-      const response = await handleAnthropicMessage(body);
-      return reply.send(response);
-    } catch (err) {
-      logger.error("Anthropic non-stream error:", err);
-      return reply.status(502).send({
-        type: "error",
-        error: { type: "api_error", message: (err as Error).message },
-      });
-    }
-  });
-
-  // 17. OpenAI Search (/v1/search)
+  // 16. OpenAI Search (/v1/search)
   fastify.post("/v1/search", { preHandler: requireAuth }, async (req: FastifyRequest, reply: FastifyReply) => {
     const body = req.body as { prompt?: string };
     const prompt = body?.prompt || "";

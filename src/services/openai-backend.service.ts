@@ -16,8 +16,68 @@ export interface ChatRequirements {
 }
 
 export interface ConversationMessage {
+  id?: string;
   role: string;
   content: string | unknown[];
+}
+
+export interface UpstreamModelMeta {
+  slug: string;
+  title?: string;
+  max_tokens?: number;
+  reasoning_type?: string;
+  is_work_mode_model?: boolean;
+  created?: number;
+  owned_by?: string;
+}
+
+export interface AccountModelsCatalog {
+  bestModelSlug: string;
+  unlockedModels: string[];
+  allPublicModels: Array<{ id: string; object: string; created: number; owned_by: string }>;
+}
+
+export function scoreUpstreamModel(slug: string, meta?: UpstreamModelMeta): number {
+  const s = slug.toLowerCase().trim();
+  if (!s || s === "auto") return 0;
+
+  let genScore = 300;
+  const gptMatch = s.match(/^gpt-(\d+)(?:[.-](\d+))?/);
+  if (gptMatch) {
+    const major = Number(gptMatch[1] || 0);
+    const minor = Number(gptMatch[2] || 0);
+    genScore = major * 100 + minor * 10;
+  } else if (/^o4\b/.test(s)) {
+    genScore = 480;
+  } else if (/^o3\b/.test(s)) {
+    genScore = 450;
+  } else if (/^o1\b/.test(s)) {
+    genScore = 380;
+  } else if (s === "research" || s.includes("deep-research")) {
+    genScore = 520;
+  }
+
+  const isMini = /mini|nano|lite/i.test(s);
+  const isPro = /(^|[-_])pro($|[-_])/i.test(s);
+  const isReasoning =
+    meta?.reasoning_type === "reasoning" ||
+    /(^|[-_])(thinking|t|reasoner)($|[-_])/i.test(s) ||
+    /^o[134]/i.test(s);
+
+  let tierBonus = 10;
+  if (isPro && !isMini) {
+    tierBonus = 45;
+  } else if (isReasoning && !isMini) {
+    tierBonus = 35;
+  } else if (!isMini && s !== "research") {
+    tierBonus = 25;
+  } else if (isReasoning && isMini) {
+    tierBonus = 15;
+  } else if (isMini) {
+    tierBonus = s.includes("mini-mini") ? 2 : 5;
+  }
+
+  return genScore + tierBonus;
 }
 
 export class OpenAIBackendAPI {
@@ -254,7 +314,7 @@ export class OpenAIBackendAPI {
     const timezone = isAuth ? "Asia/Shanghai" : "America/Los_Angeles";
 
     const convMessages = messages.map((m) => ({
-      id: randomUUID(),
+      id: m.id || randomUUID(),
       author: { role: m.role || "user" },
       content: {
         content_type: "text",
@@ -379,40 +439,61 @@ export class OpenAIBackendAPI {
     const meData = (await meRes.json()) as Record<string, unknown>;
 
     const initPath = "/backend-api/conversation/init";
-    const initRes = await fetch(
-      `${this.baseUrl}${initPath}`,
-      this.getFetchOptions({
-        method: "POST",
-        headers: {
-          ...this.baseHeaders(initPath),
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          gizmo_id: null,
-          requested_default_model: null,
-          conversation_id: null,
-          timezone_offset_min: -480,
-        }),
-      })
-    );
+    const [initRes, catalog] = await Promise.all([
+      fetch(
+        `${this.baseUrl}${initPath}`,
+        this.getFetchOptions({
+          method: "POST",
+          headers: {
+            ...this.baseHeaders(initPath),
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            gizmo_id: null,
+            requested_default_model: null,
+            conversation_id: null,
+            timezone_offset_min: -480,
+          }),
+        })
+      ),
+      this.fetchAccountModelsCatalog().catch(() => null),
+    ]);
 
     const initData = initRes.ok ? ((await initRes.json()) as Record<string, unknown>) : {};
+    const initSlug = typeof initData.default_model_slug === "string" ? initData.default_model_slug : "";
+    const bestSlug =
+      catalog?.bestModelSlug ||
+      (initSlug && initSlug !== "auto" ? initSlug : "gpt-6");
 
     return {
       email: meData.email,
       user_id: meData.id,
-      default_model_slug: initData.default_model_slug || "auto",
+      default_model_slug: bestSlug,
+      available_models: catalog?.unlockedModels || [bestSlug],
       limits_progress: initData.limits_progress || [],
       status: "normal",
     };
   }
 
-  async listModels(): Promise<Array<{ id: string; object: string; created: number; owned_by: string }>> {
+  async fetchAccountModelsCatalog(): Promise<AccountModelsCatalog> {
     await this.bootstrap();
     const isAuth = !!this.accessToken;
     const path = isAuth
       ? "/backend-api/models?history_and_training_disabled=false"
       : "/backend-anon/models?iim=false&is_gizmo=false";
+
+    const compatAliases = [
+      { id: "gpt-6", object: "model", created: 1790985600, owned_by: "openai" },
+      { id: "gpt-6-t-mini", object: "model", created: 1790985600, owned_by: "openai" },
+      { id: "gpt-6-mini", object: "model", created: 1790985600, owned_by: "openai" },
+      { id: "gpt-4o", object: "model", created: 1715367049, owned_by: "openai" },
+      { id: "gpt-4o-mini", object: "model", created: 1721237833, owned_by: "openai" },
+      { id: "o3", object: "model", created: 1744000000, owned_by: "openai" },
+      { id: "o3-mini", object: "model", created: 1738000000, owned_by: "openai" },
+      { id: "gpt-image-2", object: "model", created: 1700000000, owned_by: "openai" },
+      { id: "dall-e-3", object: "model", created: 1700000000, owned_by: "openai" },
+      { id: "auto", object: "model", created: 1700000000, owned_by: "chatgpt" },
+    ];
 
     const res = await fetch(
       `${this.baseUrl}${path}`,
@@ -421,55 +502,149 @@ export class OpenAIBackendAPI {
       })
     );
 
-    const standardModels = [
-      { id: "gpt-4o", object: "model", created: 1715367049, owned_by: "openai" },
-      { id: "gpt-4o-mini", object: "model", created: 1721237833, owned_by: "openai" },
-      { id: "chatgpt-4o-latest", object: "model", created: 1723600000, owned_by: "openai" },
-      { id: "o1", object: "model", created: 1726000000, owned_by: "openai" },
-      { id: "o1-mini", object: "model", created: 1726000000, owned_by: "openai" },
-      { id: "o1-preview", object: "model", created: 1726000000, owned_by: "openai" },
-      { id: "o3-mini", object: "model", created: 1738000000, owned_by: "openai" },
-      { id: "gpt-4-turbo", object: "model", created: 1712361441, owned_by: "openai" },
-      { id: "gpt-4", object: "model", created: 1687882411, owned_by: "openai" },
-      { id: "gpt-3.5-turbo", object: "model", created: 1677610602, owned_by: "openai" },
-      { id: "claude-3-5-sonnet-20241022", object: "model", created: 1729555200, owned_by: "anthropic" },
-      { id: "claude-3-5-haiku-20241022", object: "model", created: 1729555200, owned_by: "anthropic" },
-      { id: "claude-3-opus-20240229", object: "model", created: 1709251200, owned_by: "anthropic" },
-      { id: "gpt-image-2", object: "model", created: 1700000000, owned_by: "openai" },
-      { id: "dall-e-3", object: "model", created: 1700000000, owned_by: "openai" },
-      { id: "auto", object: "model", created: 1700000000, owned_by: "chatgpt" },
-    ];
-
     if (!res.ok) {
-      return standardModels;
+      return {
+        bestModelSlug: "gpt-6",
+        unlockedModels: ["gpt-6", "gpt-6-t-mini"],
+        allPublicModels: compatAliases,
+      };
     }
 
-    try {
-      const data = (await res.json()) as { models?: Array<{ slug?: string; created?: number; owned_by?: string }> };
-      const modelMap = new Map<string, { id: string; object: string; created: number; owned_by: string }>();
+    const data = (await res.json()) as {
+      models?: UpstreamModelMeta[];
+      internal_groups?: Array<{ model_ids?: string[] }>;
+      categories?: Array<{
+        default_model?: string;
+        supported_models?: string[];
+      }>;
+      versions?: Array<{
+        enabled?: boolean;
+        slugs?: string[];
+        intelligence_presets?: Array<{
+          model_slug?: string;
+          preset_type?: string;
+        }>;
+      }>;
+      default_model_slug?: string;
+    };
 
-      // Put standard public models first
-      for (const m of standardModels) {
-        modelMap.set(m.id, m);
+    const internalIds = new Set<string>();
+    for (const grp of data.internal_groups || []) {
+      for (const id of grp.model_ids || []) {
+        if (id) internalIds.add(id);
       }
+    }
 
-      // Add upstream internal models
-      if (data.models && Array.isArray(data.models)) {
-        for (const item of data.models) {
-          if (item.slug && !modelMap.has(item.slug)) {
-            modelMap.set(item.slug, {
-              id: item.slug,
-              object: "model",
-              created: item.created || Math.floor(Date.now() / 1000),
-              owned_by: item.owned_by || "chatgpt",
-            });
-          }
+    const metaMap = new Map<string, UpstreamModelMeta>();
+    for (const item of data.models || []) {
+      if (item?.slug) {
+        metaMap.set(item.slug, item);
+      }
+    }
+
+    const unlockedSet = new Set<string>();
+    for (const ver of data.versions || []) {
+      if (ver.enabled === false) continue;
+      for (const preset of ver.intelligence_presets || []) {
+        if (preset.model_slug && preset.preset_type !== "upsell") {
+          unlockedSet.add(preset.model_slug);
         }
       }
+      for (const slug of ver.slugs || []) {
+        if (slug) unlockedSet.add(slug);
+      }
+    }
 
-      return Array.from(modelMap.values());
+    for (const cat of data.categories || []) {
+      if (cat.default_model) unlockedSet.add(cat.default_model);
+      for (const slug of cat.supported_models || []) {
+        if (slug) unlockedSet.add(slug);
+      }
+    }
+
+    // Filter out legacy "auto" and reserved internal alpha gates
+    const cleanedUnlocked = Array.from(unlockedSet).filter(
+      (s) => s !== "auto" && !internalIds.has(s) && !s.startsWith("chatgpt_alpha_")
+    );
+
+    // Fallback if upstream omitted versions/categories
+    if (cleanedUnlocked.length === 0) {
+      for (const item of data.models || []) {
+        if (
+          item.slug &&
+          item.slug !== "auto" &&
+          !internalIds.has(item.slug) &&
+          !item.slug.startsWith("chatgpt_alpha_") &&
+          !item.is_work_mode_model
+        ) {
+          cleanedUnlocked.push(item.slug);
+        }
+      }
+    }
+
+    cleanedUnlocked.sort(
+      (a, b) => scoreUpstreamModel(b, metaMap.get(b)) - scoreUpstreamModel(a, metaMap.get(a))
+    );
+
+    const bestModelSlug =
+      cleanedUnlocked[0] ||
+      (data.default_model_slug && data.default_model_slug !== "auto" ? data.default_model_slug : "gpt-6");
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const modelMap = new Map<string, { id: string; object: string; created: number; owned_by: string }>();
+
+    // 1. Account's unlocked models ranked flagship-first
+    for (const slug of cleanedUnlocked) {
+      const m = metaMap.get(slug);
+      modelMap.set(slug, {
+        id: slug,
+        object: "model",
+        created: m?.created || nowSec,
+        owned_by: m?.owned_by || "openai",
+      });
+    }
+
+    // 2. Remaining non-internal upstream models ranked by capability
+    const extraUpstream = (data.models || [])
+      .map((m) => m.slug || "")
+      .filter((s) => s && s !== "auto" && !internalIds.has(s) && !s.startsWith("chatgpt_alpha_") && !modelMap.has(s))
+      .sort((a, b) => scoreUpstreamModel(b, metaMap.get(b)) - scoreUpstreamModel(a, metaMap.get(a)));
+
+    for (const slug of extraUpstream) {
+      const m = metaMap.get(slug);
+      modelMap.set(slug, {
+        id: slug,
+        object: "model",
+        created: m?.created || nowSec,
+        owned_by: m?.owned_by || "chatgpt",
+      });
+    }
+
+    // 3. Standard OpenAI SDK compatibility aliases
+    for (const alias of compatAliases) {
+      if (!modelMap.has(alias.id)) {
+        modelMap.set(alias.id, alias);
+      }
+    }
+
+    return {
+      bestModelSlug,
+      unlockedModels: cleanedUnlocked.length > 0 ? cleanedUnlocked : [bestModelSlug],
+      allPublicModels: Array.from(modelMap.values()),
+    };
+  }
+
+  async listModels(): Promise<Array<{ id: string; object: string; created: number; owned_by: string }>> {
+    try {
+      const catalog = await this.fetchAccountModelsCatalog();
+      return catalog.allPublicModels;
     } catch {
-      return standardModels;
+      return [
+        { id: "gpt-6", object: "model", created: 1790985600, owned_by: "openai" },
+        { id: "gpt-6-t-mini", object: "model", created: 1790985600, owned_by: "openai" },
+        { id: "gpt-6-mini", object: "model", created: 1790985600, owned_by: "openai" },
+        { id: "auto", object: "model", created: 1700000000, owned_by: "chatgpt" },
+      ];
     }
   }
 }

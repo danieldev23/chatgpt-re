@@ -5,6 +5,7 @@ import { aiRoutes } from "./routes/ai.route.js";
 import { accountRoutes } from "./routes/accounts.route.js";
 import { oauthRoutes } from "./routes/oauth.route.js";
 import { systemRoutes } from "./routes/system.route.js";
+import { uiRoutes } from "./routes/ui.route.js";
 import { logger } from "../utils/logger.util.js";
 
 export function createServer(): FastifyInstance {
@@ -28,6 +29,7 @@ export function createServer(): FastifyInstance {
   });
 
   // Register routes
+  app.register(uiRoutes);
   app.register(aiRoutes);
   app.register(accountRoutes);
   app.register(oauthRoutes);

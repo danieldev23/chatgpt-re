@@ -5,6 +5,19 @@ production/
 data/
 *.log
 .DS_Store
-video-guide
+
+# Local credentials & scratch files
+token.json
+session.json
+*.session.json
+curl
+scripts/get_refresh_token.py
+
+# Local docs, recordings & unrelated assets
+DESIGN.md
 ROADMAP.md
-production
+video-guide/
+video-chodocu-sv/
+*.mp4
+*.webm
+*.srt

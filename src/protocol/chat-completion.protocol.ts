@@ -85,28 +85,12 @@ function normalizeMessages(messages: ChatMessage[]): ConversationMessage[] {
 }
 
 export function resolveModelSlug(model?: string): string {
-  if (!model) return "auto";
-  const m = model.toLowerCase().trim();
-  const aliasMap: Record<string, string> = {
-    "gpt-3.5-turbo": "gpt-4o-mini",
-    "gpt-4": "gpt-4o",
-    "gpt-4-turbo": "gpt-4o",
-    "gpt-4o": "gpt-4o",
-    "gpt-4o-mini": "gpt-4o-mini",
-    "o1": "o1",
-    "o1-mini": "o1-mini",
-    "o1-preview": "o1",
-    "o3-mini": "o3-mini",
-    "chatgpt-4o-latest": "gpt-4o",
-  };
-  return aliasMap[m] || model;
+  return accountService.resolveModelForAccount(null, model);
 }
 
 export async function* handleChatCompletionStream(
   req: ChatCompletionRequest
 ): AsyncGenerator<string, void, unknown> {
-  const requestedModel = req.model || "auto";
-  const upstreamModel = resolveModelSlug(requestedModel);
   const messages = normalizeMessages(req.messages || []);
   const completionId = `chatcmpl-${randomUUID().replace(/-/g, "")}`;
   const created = Math.floor(Date.now() / 1000);
@@ -114,6 +98,8 @@ export async function* handleChatCompletionStream(
   let account = await accountService.getAvailableAccount();
   let token = account ? account.access_token : "";
   let backend = new OpenAIBackendAPI(token, account?.proxy);
+  let upstreamModel = accountService.resolveModelForAccount(account, req.model);
+  const responseModel = req.model && req.model !== "auto" ? req.model : upstreamModel;
 
   let sentRole = false;
 
@@ -126,7 +112,7 @@ export async function* handleChatCompletionStream(
             id: completionId,
             object: "chat.completion.chunk",
             created,
-            model: requestedModel,
+            model: responseModel,
             choices: [
               {
                 index: 0,
@@ -141,7 +127,7 @@ export async function* handleChatCompletionStream(
             id: completionId,
             object: "chat.completion.chunk",
             created,
-            model: requestedModel,
+            model: responseModel,
             choices: [
               {
                 index: 0,
@@ -159,7 +145,7 @@ export async function* handleChatCompletionStream(
           id: completionId,
           object: "chat.completion.chunk",
           created,
-          model: requestedModel,
+          model: responseModel,
           choices: [
             {
               index: 0,
@@ -175,7 +161,7 @@ export async function* handleChatCompletionStream(
         id: completionId,
         object: "chat.completion.chunk",
         created,
-        model: requestedModel,
+        model: responseModel,
         choices: [
           {
             index: 0,
@@ -202,7 +188,8 @@ export async function* handleChatCompletionStream(
           account = newAccount;
           token = account.access_token;
           backend = new OpenAIBackendAPI(token, account.proxy);
-          continue; // Retry with refreshed/healthy account!
+          upstreamModel = accountService.resolveModelForAccount(account, req.model);
+          continue; // Retry with refreshed/healthy account and its best unlocked model!
         }
       }
 
@@ -218,8 +205,6 @@ export async function* handleChatCompletionStream(
 export async function handleChatCompletion(
   req: ChatCompletionRequest
 ): Promise<ChatCompletionResponse> {
-  const requestedModel = req.model || "auto";
-  const upstreamModel = resolveModelSlug(requestedModel);
   const messages = normalizeMessages(req.messages || []);
   const completionId = `chatcmpl-${randomUUID().replace(/-/g, "")}`;
   const created = Math.floor(Date.now() / 1000);
@@ -227,6 +212,8 @@ export async function handleChatCompletion(
   let account = await accountService.getAvailableAccount();
   let token = account ? account.access_token : "";
   let backend = new OpenAIBackendAPI(token, account?.proxy);
+  let upstreamModel = accountService.resolveModelForAccount(account, req.model);
+  const responseModel = req.model && req.model !== "auto" ? req.model : upstreamModel;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -244,7 +231,7 @@ export async function handleChatCompletion(
         id: completionId,
         object: "chat.completion",
         created,
-        model: requestedModel,
+        model: responseModel,
         choices: [
           {
             index: 0,
@@ -272,7 +259,8 @@ export async function handleChatCompletion(
           account = newAccount;
           token = account.access_token;
           backend = new OpenAIBackendAPI(token, account.proxy);
-          continue; // Retry with refreshed/healthy account!
+          upstreamModel = accountService.resolveModelForAccount(account, req.model);
+          continue; // Retry with refreshed/healthy account and its best unlocked model!
         }
       }
 
