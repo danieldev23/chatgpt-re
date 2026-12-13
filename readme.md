@@ -1,4 +1,4 @@
-# ChatGPT-Nodejs — High-Performance OpenAI Reverse Proxy & Fintech Console
+# chatgpt-re — High-Performance OpenAI Reverse Proxy & Fintech Console
 
 <p align="left">
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20%20%7C%2022%20LTS-2563eb?style=flat-square" alt="Node.js 22 LTS" />
@@ -8,9 +8,9 @@
   <img src="https://img.shields.io/badge/Models-GPT--6%20%7C%20Thinking%20%7C%20Pro-1d4ed8?style=flat-square" alt="GPT-6 Flagship Routing" />
 </p>
 
-**ChatGPT-Nodejs** là máy chủ Reverse Proxy hiệu năng cao chuyển đổi trực tiếp tài khoản **ChatGPT Web** sang chuẩn **OpenAI REST API 100%** (`/v1/chat/completions`, `/v1/responses`, `/v1/models`, `/v1/images/generations`...), đi kèm **Web Console giao diện Fintech** tích hợp sẵn để quản trị Token Pool, lưu cấu hình bền vững vào `data/config.json` và kiểm thử luồng SSE trực tiếp.
+**chatgpt-re** là máy chủ Reverse Proxy hiệu năng cao chuyển đổi trực tiếp tài khoản **ChatGPT Web** sang chuẩn **OpenAI REST API 100%** (`/v1/chat/completions`, `/v1/responses`, `/v1/models`, `/v1/images/generations`...), đi kèm **Web Console giao diện Fintech** tích hợp sẵn để quản trị Token Pool, lưu cấu hình bền vững vào `data/config.json` và kiểm thử luồng SSE trực tiếp.
 
-![ChatGPT-Nodejs Fintech Token Pool Console](assets/docs/token-pool-light.png)
+![chatgpt-re Fintech Token Pool Console](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/token-pool-light.png)
 
 ---
 
@@ -57,31 +57,36 @@ Web Console được phục vụ trực tiếp trên cùng cổng của máy ch�
 
 | Giao diện Sáng (`#2563eb`) | Giao diện Tối (`#60a5fa`) |
 | :---: | :---: |
-| ![Token Pool Light](assets/docs/token-pool-light.png) | ![Token Pool Dark](assets/docs/token-pool-dark.png) |
+| ![Token Pool Light](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/token-pool-light.png) | ![Token Pool Dark](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/token-pool-dark.png) |
 
 ### Chat Playground (`/`) — Hội thoại đa lượt & Kiểm tra SSE Trace
 
 Hỗ trợ hội thoại trực tiếp trên endpoint `POST /v1/chat/completions`, tự động chọn model cao nhất của pool, render đầy đủ Markdown (in đậm, danh sách, code block kèm nút sao chép) và cho phép mở xem trực tiếp dữ liệu raw SSE wire ngay dưới mỗi lượt chat.
 
-![OpenAI Chat Playground](assets/docs/chat-playground.png)
+![OpenAI Chat Playground](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/chat-playground.png)
 
 ### API Lab (`/api-lab`) — Kiểm thử Raw Wire nguyên bản
 
 Hai khung làm việc tách biệt: bên trái cấu hình Method, Endpoint mẫu, bật/tắt luồng SSE và soạn JSON Payload; bên phải hiển thị nguyên bản (100% verbatim) dữ liệu trả về từ máy chủ kèm mã HTTP, độ trễ (`ms`) và dung lượng (`B`).
 
-![API Lab Raw Wire Inspector](assets/docs/api-lab.png)
+![API Lab Raw Wire Inspector](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/api-lab.png)
 
 ### Nạp Token thông minh & Tối ưu Responsive (`375px` -> `1920px`)
 
 | Hộp thoại nạp Session JSON / JWT / OAuth PKCE | Giao diện Mobile (`390px`) |
 | :---: | :---: |
-| ![Add Token Modal](assets/docs/add-token-modal.png) | ![Mobile Responsive](assets/docs/mobile-responsive.png) |
+| ![Add Token Modal](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/add-token-modal.png) | ![Mobile Responsive](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/mobile-responsive.png) |
 
 ---
 
 ## 3. Kiến trúc hệ thống & Luồng xử lý
 
 ### Sơ đồ kiến trúc tổng thể
+
+![Kiến trúc tổng thể chatgpt-re](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/arch-overview.png)
+
+<details>
+<summary>Xem mã nguồn sơ đồ Mermaid</summary>
 
 ```mermaid
 flowchart LR
@@ -90,7 +95,7 @@ flowchart LR
         UI["Fintech Web Console (/, /tokens, /api-lab)"]
     end
 
-    subgraph Proxy["ChatGPT-Nodejs (Fastify 5 / TypeScript)"]
+    subgraph Proxy["chatgpt-re (Fastify 5 / TypeScript)"]
         Auth["Auth Middleware & Config (data/config.json)"]
         Pool["Account Pool & Model Ranker (data/accounts.json)"]
         Proto["Chat Completion & UUID Delta Engine"]
@@ -115,7 +120,14 @@ flowchart LR
     Sentinel -->|"2. Stream SSE"| Conv
 ```
 
+</details>
+
 ### Chu trình xử lý Request, Sentinel PoW và Auto-Failover
+
+![Chu trình xử lý Request và Sentinel PoW](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/arch-sequence.png)
+
+<details>
+<summary>Xem mã nguồn Sequence Diagram Mermaid</summary>
 
 ```mermaid
 sequenceDiagram
@@ -149,6 +161,8 @@ sequenceDiagram
     P-->>C: data: [DONE]
 ```
 
+</details>
+
 ---
 
 ## 4. Cơ chế tự động chọn Model cao nhất theo tài khoản
@@ -171,10 +185,12 @@ Ngoài ra, khi client truyền các tên model cũ của OpenAI SDK, proxy tự 
 
 ## 5. Khởi động nhanh & Nạp Token 1 chạm
 
-### Bước 1: Cài đặt & Khởi chạy máy chủ
+### Bước 1: Clone & Khởi chạy máy chủ
 
 ```bash
-# 1. Cài đặt dependencies
+# 1. Tải mã nguồn & cài đặt dependencies
+git clone https://github.com/danieldev23/chatgpt-re.git
+cd chatgpt-re
 npm install
 
 # 2. Tạo file .env khởi tạo lần đầu (sau đó hệ thống tự lưu vào data/config.json)
@@ -320,7 +336,7 @@ Ngay ở lần chạy đầu tiên, máy chủ khởi tạo tệp `data/config.j
 Nếu dự án này hữu ích cho hệ thống hoặc công việc nghiên cứu của bạn, hãy mời tác giả một ly cà phê để tiếp tục duy trì và cập nhật các thuật toán reverse mới nhất:
 
 <div align="center">
-  <img src="assets/donate.jpg" alt="Donate QR Code - Đặng Quốc Huy" width="300" />
+  <img src="https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/donate.jpg" alt="Donate QR Code - Đặng Quốc Huy" width="300" />
   <p>
     <b>Chủ tài khoản:</b> ĐẶNG QUỐC HUY<br/>
     <b>Hỗ trợ thanh toán:</b> MoMo · VietQR · Napas 247

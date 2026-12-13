@@ -1,8 +1,8 @@
-# Đặc Tả Kỹ Thuật REST API & Giao Thức (OpenAI & Admin Console)
+# Đặc Tả Kỹ Thuật REST API & Giao Thức (chatgpt-re)
 
-Tài liệu tham chiếu chi tiết toàn bộ REST Endpoint, quy tắc xác thực, bảng ánh xạ model theo tài khoản, định dạng khung dữ liệu SSE và lược đồ lưu trữ JSON của **ChatGPT-Nodejs**.
+Tài liệu tham chiếu chi tiết toàn bộ REST Endpoint, quy tắc xác thực, bảng ánh xạ model theo tài khoản, định dạng khung dữ liệu SSE và lược đồ lưu trữ JSON của **chatgpt-re**.
 
-![API Lab Wire Output](../assets/docs/api-lab.png)
+![API Lab Wire Output](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/api-lab.png)
 
 ---
 

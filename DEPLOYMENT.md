@@ -1,8 +1,8 @@
-# Hướng Dẫn Triển Khai & Vận Hành ChatGPT-Nodejs (Local & VPS Production)
+# Hướng Dẫn Triển Khai & Vận Hành chatgpt-re (Local & VPS Production)
 
-Tài liệu hướng dẫn triển khai, cấu hình bền vững và tối ưu vận hành cho máy chủ reverse proxy thuần OpenAI **ChatGPT-Nodejs** kèm giao diện **Fintech Web Console** trên máy cá nhân (macOS / Linux / Windows WSL2) và máy chủ VPS (Docker Compose hoặc PM2 Cluster + Nginx SSL).
+Tài liệu hướng dẫn triển khai, cấu hình bền vững và tối ưu vận hành cho máy chủ reverse proxy thuần OpenAI **chatgpt-re** kèm giao diện **Fintech Web Console** trên máy cá nhân (macOS / Linux / Windows WSL2) và máy chủ VPS (Docker Compose hoặc PM2 Cluster + Nginx SSL).
 
-![Token Pool Console](assets/docs/token-pool-light.png)
+![Token Pool Console](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/token-pool-light.png)
 
 ---
 
@@ -22,11 +22,16 @@ Tài liệu hướng dẫn triển khai, cấu hình bền vững và tối ưu 
 
 ## 1. Mô hình triển khai Production
 
+![Mô hình triển khai VPS Production](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/arch-deployment.png)
+
+<details>
+<summary>Xem mã nguồn sơ đồ Mermaid</summary>
+
 ```mermaid
 flowchart LR
     Client["OpenAI SDK / Cursor / Web Browser"]
     Nginx["Nginx TLS 1.3 (proxy_buffering off)"]
-    App["ChatGPT-Nodejs (Docker hoặc PM2 Cluster)"]
+    App["chatgpt-re (Docker hoặc PM2 Cluster)"]
     Store[("data/config.json\ndata/accounts.json")]
     Proxy["Cloudflare WARP / Residential SOCKS5"]
     OpenAI["chatgpt.com & auth.openai.com"]
@@ -37,6 +42,8 @@ flowchart LR
     App -->|"Outbound qua Proxy (nếu IP Datacenter)"| Proxy
     Proxy -->|"Sentinel PoW + SSE"| OpenAI
 ```
+
+</details>
 
 ---
 
@@ -77,8 +84,9 @@ Hệ thống tách bạch rõ thông số mạng khi khởi động (`.env`) và
 ## 4. Triển khai trên máy cục bộ (Local Machine)
 
 ```bash
-# 1. Di chuyển vào thư mục dự án & cài đặt dependencies
-cd ChatGPT-Nodejs
+# 1. Tải mã nguồn & cài đặt dependencies
+git clone https://github.com/danieldev23/chatgpt-re.git
+cd chatgpt-re
 npm install
 
 # 2. Tạo file .env ban đầu
@@ -118,8 +126,8 @@ newgrp docker
 
 ```bash
 cd /opt
-git clone https://github.com/danieldev23/chatgpt-nodejs.git
-cd chatgpt-nodejs
+git clone https://github.com/danieldev23/chatgpt-re.git
+cd chatgpt-re
 cp .env.example .env
 nano .env
 ```
@@ -161,7 +169,7 @@ sudo npm install -g pm2
 ### Bước 2: Build gói Production
 
 ```bash
-cd /opt/chatgpt-nodejs
+cd /opt/chatgpt-re
 npm install
 cp .env.example .env
 nano .env
@@ -173,7 +181,7 @@ npm run build
 > Lưu ý về đồng bộ file JSON khi chạy nhiều worker: Nếu dùng `STORAGE_BACKEND=json` và thường xuyên thêm/xoá token qua UI, nên chạy `instances: 1` (Node.js async I/O đã xử lý hàng nghìn kết nối SSE đồng thời trên 1 nhân) hoặc chia sẻ file chuẩn xác.
 
 ```bash
-cd /opt/chatgpt-nodejs/production
+cd /opt/chatgpt-re/production
 npm install --omit=dev
 cp ../.env .env
 
@@ -186,8 +194,8 @@ Các lệnh quản trị PM2 thường dùng:
 
 ```bash
 pm2 status
-pm2 logs chatgpt-nodejs
-pm2 restart chatgpt-nodejs
+pm2 logs chatgpt-re
+pm2 restart chatgpt-re
 ```
 
 ---
@@ -196,7 +204,7 @@ pm2 restart chatgpt-nodejs
 
 Luồng trả lời `stream: true` của `/v1/chat/completions` truyền theo chuẩn `text/event-stream`. Nginx mặc định gom bộ đệm (`proxy_buffering on`) khiến chữ bị giữ lại rồi đổ ra một lượt ở cuối câu. Cấu hình dưới đây tắt hoàn toàn buffering để từng token chạy mượt tức thì.
 
-### Bước 1: Tạo Virtual Host `/etc/nginx/sites-available/chatgpt-nodejs.conf`
+### Bước 1: Tạo Virtual Host `/etc/nginx/sites-available/chatgpt-re.conf`
 
 ```nginx
 server {
@@ -232,7 +240,7 @@ server {
 
 ```bash
 sudo apt-get update && sudo apt-get install -y nginx certbot python3-certbot-nginx
-sudo ln -sf /etc/nginx/sites-available/chatgpt-nodejs.conf /etc/nginx/sites-enabled/
+sudo ln -sf /etc/nginx/sites-available/chatgpt-re.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 
 # Cấp HTTPS tự động
@@ -245,7 +253,7 @@ sudo certbot --nginx -d api.yourdomain.com
 
 ### Cách 1: Nạp trực tiếp trên giao diện Web Console (`/tokens`)
 
-![Add Token Modal](assets/docs/add-token-modal.png)
+![Add Token Modal](https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/docs/add-token-modal.png)
 
 1. Mở `https://api.yourdomain.com/tokens`, nhập **Master API Key** để mở khoá.
 2. Trên trình duyệt đang đăng nhập ChatGPT, mở [`https://chatgpt.com/api/auth/session`](https://chatgpt.com/api/auth/session) rồi chép toàn bộ nội dung JSON (`Cmd+A`, `Cmd+C`).
@@ -301,7 +309,7 @@ curl -X POST "http://localhost:3040/api/accounts" \
 ## Ủng hộ tác giả (Donate)
 
 <div align="center">
-  <img src="assets/donate.jpg" alt="Donate QR Code - Đặng Quốc Huy" width="280" />
+  <img src="https://cdn.jsdelivr.net/gh/danieldev23/chatgpt-re@ecbb78d/assets/donate.jpg" alt="Donate QR Code - Đặng Quốc Huy" width="280" />
   <p>
     <b>Chủ tài khoản:</b> ĐẶNG QUỐC HUY<br/>
     <b>Hỗ trợ:</b> MoMo · VietQR · Napas 247
